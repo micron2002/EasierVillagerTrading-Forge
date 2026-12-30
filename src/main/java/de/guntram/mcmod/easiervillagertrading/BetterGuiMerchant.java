@@ -1,6 +1,7 @@
 package de.guntram.mcmod.easiervillagertrading;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.screens.inventory.MerchantScreen;
@@ -26,13 +27,20 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
     }
 
     private static Field findSelectedOfferField() {
-        try {
-            Field field = MerchantScreen.class.getDeclaredField("selectedOfferIndex");
-            field.setAccessible(true);
-            return field;
-        } catch (ReflectiveOperationException | RuntimeException exception) {
-            return null;
+        // The selected offer is the only non-static int field in
+        // MerchantScreen in 26.4. Locate it by type so runtime name
+        // remapping does not break the lookup.
+        for (Field field : MerchantScreen.class.getDeclaredFields()) {
+            if (field.getType() == int.class && !Modifier.isStatic(field.getModifiers())) {
+                try {
+                    field.setAccessible(true);
+                    return field;
+                } catch (RuntimeException ignored) {
+                    return null;
+                }
+            }
         }
+        return null;
     }
 
     private int getSelectedOfferIndex() {
@@ -131,13 +139,9 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
         menu.tryMoveItems(autoTradeOffer);
         autoTradeWait = 2;
 
-        if (menu.getSlot(0).getItem().isEmpty()) {
-            autoTradeEmptyChecks++;
-            if (autoTradeEmptyChecks >= 3) {
-                stopAutoTrade();
-            }
-        } else {
-            autoTradeEmptyChecks = 0;
+        autoTradeEmptyChecks++;
+        if (autoTradeEmptyChecks >= 4) {
+            stopAutoTrade();
         }
     }
 
