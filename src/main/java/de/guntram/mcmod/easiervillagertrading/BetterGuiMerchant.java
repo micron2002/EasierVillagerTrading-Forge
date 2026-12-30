@@ -19,6 +19,7 @@ import net.minecraft.world.inventory.MerchantMenu;
 public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
     private static final String TRADE_BUTTON_CLASS = "TradeOfferButton";
     private static final Method REPEAT_TRADE_METHOD = findRepeatTradeMethod();
+    private int lastClickedOfferIndex = -1;
 
     public BetterGuiMerchant(MerchantMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -41,6 +42,7 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
             return super.mouseClicked(event, doubleClick);
         }
 
+        lastClickedOfferIndex = offerIndex;
         int modifiers = event.modifiers();
         boolean control = (modifiers & InputConstants.MOD_CONTROL) != 0;
         boolean shift = (modifiers & InputConstants.MOD_SHIFT) != 0;
@@ -67,7 +69,7 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
     private void invokeRepeatTradeSafely() {
         if (REPEAT_TRADE_METHOD == null) {
             // Safe fallback: perform one trade rather than crash the client.
-            trade(menu.getSelectedIndex());
+            trade(lastClickedOfferIndex);
             return;
         }
         try {
