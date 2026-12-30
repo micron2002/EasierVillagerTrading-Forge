@@ -1,5 +1,5 @@
 plugins {
-    id 'net.minecraftforge.gradle' version '7.0.42'
+    id 'net.minecraftforge.gradle' version '[7.0.29,8.0)'
     id 'java'
 }
 
@@ -12,7 +12,28 @@ java {
     withSourcesJar()
 }
 
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    runs {
+        configureEach {
+            workingDir.convention layout.projectDirectory.dir('run')
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+        register('client')
+        register('server') {
+            args '--nogui'
+        }
+    }
+}
+
 repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
     mavenCentral()
 }
 
