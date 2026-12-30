@@ -37,29 +37,33 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        int offerIndex = getClickedOfferIndex(event.x(), event.y());
-        if (offerIndex < 0) {
-            return super.mouseClicked(event, doubleClick);
-        }
-
-        lastClickedOfferIndex = offerIndex;
         int modifiers = event.modifiers();
         boolean control = (modifiers & InputConstants.MOD_CONTROL) != 0;
         boolean shift = (modifiers & InputConstants.MOD_SHIFT) != 0;
 
-        // Vanilla click selects the offer and moves its ingredients into the menu.
+        // Let vanilla process the click first. In 26.4 the offer buttons are
+        // nested inside a ScrollableLayout, so they are not necessarily direct
+        // children and cannot reliably be found by iterating children().
         boolean handled = super.mouseClicked(event, doubleClick);
+
+        // Repeat the selected offer after vanilla has updated its selection.
+        // Do this before the old direct-child hit test, which can miss the
+        // nested TradeOfferButton entirely.
+        if (shift && !control) {
+            invokeRepeatTradeSafely();
+            return true;
+        }
+
+        int offerIndex = getClickedOfferIndex(event.x(), event.y());
+        if (offerIndex < 0) {
+            return handled;
+        }
+
+        lastClickedOfferIndex = offerIndex;
 
         // Ctrl-click prepares the offer but intentionally does not take the result.
         if (control) {
             return handled;
-        }
-
-        if (shift) {
-            // 26.4 has a private vanilla repeat routine. Run it after selecting
-            // the offer so its normal stock/material/limit checks remain intact.
-            invokeRepeatTradeSafely();
-            return true;
         }
 
         trade(offerIndex);
