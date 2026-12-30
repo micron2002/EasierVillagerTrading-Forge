@@ -11,8 +11,11 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.MerchantMenu;
 
 /**
- * Adds EasierVillagerTrading shortcuts to the 26.4 merchant screen.
- * Modifier state is read from the SDL-backed mouse event.
+ * Adds EasierVillagerTrading shortcuts to the Minecraft 26.4 merchant screen.
+ *
+ * Shift-click is deliberately delegated to vanilla MerchantScreen. Minecraft
+ * 26.4 already implements repeat trading there; invoking its private helper
+ * again after super.mouseClicked would run the repeat logic twice.
  */
 public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
     private static final String TRADE_BUTTON_CLASS = "TradeOfferButton";
@@ -31,15 +34,17 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
         int modifiers = event.modifiers();
         boolean control = (modifiers & InputConstants.MOD_CONTROL) != 0;
         boolean shift = (modifiers & InputConstants.MOD_SHIFT) != 0;
-        boolean repeat = shift != ConfigData.shiftSwapped;
 
+        // Let vanilla select the offer and handle Shift-click repeat trading.
         boolean handled = super.mouseClicked(event, doubleClick);
-        if (control) {
-            // Ctrl-click leaves the selected offer prepared in the payment slots.
+
+        // Ctrl-click only prepares/selects the offer; it must not take the output.
+        if (control || shift) {
             return handled;
         }
 
-        trade(offerIndex, repeat);
+        // A plain click performs exactly one trade after the offer is selected.
+        trade(offerIndex);
         return true;
     }
 
@@ -58,27 +63,9 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
 
     @Override
     public void trade(int tradeIndex) {
-        trade(tradeIndex, false);
-    }
-
-    private void trade(int tradeIndex, boolean repeat) {
         if (tradeIndex < 0 || tradeIndex >= menu.getOffers().size()) {
             return;
         }
-
-        if (!repeat) {
-            slotClicked(null, 2, 0, ContainerInput.QUICK_MOVE);
-            return;
-        }
-
-        // Vanilla's helper performs the repeated trade loop using synchronized
-        // menu state. Invoke it once; it owns its internal termination checks.
-        try {
-            var repeatMethod = MerchantScreen.class.getDeclaredMethod("tryRepeatTrade");
-            repeatMethod.setAccessible(true);
-            repeatMethod.invoke(this);
-        } catch (ReflectiveOperationException | RuntimeException exception) {
-            slotClicked(null, 2, 0, ContainerInput.QUICK_MOVE);
-        }
+        slotClicked(null, 2, 0, ContainerInput.QUICK_MOVE);
     }
 }
