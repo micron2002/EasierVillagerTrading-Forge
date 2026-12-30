@@ -1,14 +1,11 @@
 package de.guntram.mcmod.easiervillagertrading;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
+import java.lang.reflect.Field;
 
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.events.GuiEventListener;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.screens.inventory.MerchantScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.MerchantMenu;
@@ -17,21 +14,35 @@ import net.minecraft.world.inventory.MerchantMenu;
  * EasierVillagerTrading shortcuts for Minecraft 26.4.
  */
 public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
-    private static final String TRADE_BUTTON_CLASS = "TradeOfferButton";
-    private static final Method REPEAT_TRADE_METHOD = findRepeatTradeMethod();
-    private int lastClickedOfferIndex = -1;
+    private static final Field SELECTED_OFFER_FIELD = findSelectedOfferField();
+
+    private int autoTradeOffer = -1;
+    private int autoTradeRemaining;
+    private int autoTradeWait;
+    private int autoTradeEmptyChecks;
 
     public BetterGuiMerchant(MerchantMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
     }
 
-    private static Method findRepeatTradeMethod() {
+    private static Field findSelectedOfferField() {
         try {
-            Method method = MerchantScreen.class.getDeclaredMethod("tryRepeatTrade");
-            method.setAccessible(true);
-            return method;
+            Field field = MerchantScreen.class.getDeclaredField("selectedOfferIndex");
+            field.setAccessible(true);
+            return field;
         } catch (ReflectiveOperationException | RuntimeException exception) {
             return null;
+        }
+    }
+
+    private int getSelectedOfferIndex() {
+        if (SELECTED_OFFER_FIELD == null) {
+            return -1;
+        }
+        try {
+            return SELECTED_OFFER_FIELD.getInt(this);
+        } catch (IllegalAccessException | RuntimeException exception) {
+            return -1;
         }
     }
 
@@ -41,60 +52,93 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
         boolean control = (modifiers & InputConstants.MOD_CONTROL) != 0;
         boolean shift = (modifiers & InputConstants.MOD_SHIFT) != 0;
 
-        // Let vanilla process the click first. In 26.4 the offer buttons are
-        // nested inside a ScrollableLayout, so they are not necessarily direct
-        // children and cannot reliably be found by iterating children().
+        boolean clickedOfferList = isInsideOfferList(event.x(), event.y());
         boolean handled = super.mouseClicked(event, doubleClick);
 
-        // Repeat the selected offer after vanilla has updated its selection.
-        // Do this before the old direct-child hit test, which can miss the
-        // nested TradeOfferButton entirely.
-        if (shift && !control) {
-            invokeRepeatTradeSafely();
+        if (!clickedOfferList || control) {
+            return handled;
+        }
+
+        int offerIndex = getSelectedOfferIndex();
+        if (offerIndex < 0 || offerIndex >= menu.getOffers().size()) {
+            return handled;
+        }
+
+        if (shift) {
+            startAutoTrade(offerIndex);
             return true;
         }
 
-        int offerIndex = getClickedOfferIndex(event.x(), event.y());
-        if (offerIndex < 0) {
-            return handled;
-        }
-
-        lastClickedOfferIndex = offerIndex;
-
-        // Ctrl-click prepares the offer but intentionally does not take the result.
-        if (control) {
-            return handled;
-        }
-
+        stopAutoTrade();
         trade(offerIndex);
         return true;
     }
 
-    private void invokeRepeatTradeSafely() {
-        if (REPEAT_TRADE_METHOD == null) {
-            // Safe fallback: perform one trade rather than crash the client.
-            trade(lastClickedOfferIndex);
-            return;
-        }
-        try {
-            REPEAT_TRADE_METHOD.invoke(this);
-        } catch (IllegalAccessException | InvocationTargetException | RuntimeException exception) {
-            // Avoid crashing the game if the target implementation changes.
-            trade(lastClickedOfferIndex);
-        }
+    private boolean isInsideOfferList(double mouseX, double mouseY) {
+        double x = mouseX - this.leftPos;
+        double y = mouseY - this.topPos;
+        // The 26.4 merchant offer list occupies the left 88px and seven
+        // 20px rows, beginning 18px below the top of the menu.
+        return x >= 5.0 && x < 93.0 && y >= 18.0 && y < 158.0;
     }
 
-    private int getClickedOfferIndex(double mouseX, double mouseY) {
-        int index = 0;
-        for (GuiEventListener child : children()) {
-            if (child.getClass().getSimpleName().equals(TRADE_BUTTON_CLASS)) {
-                if (child instanceof AbstractWidget widget && widget.isMouseOver(mouseX, mouseY)) {
-                    return index;
-                }
-                index++;
-            }
+    private void startAutoTrade(int offerIndex) {
+        this.autoTradeOffer = offerIndex;
+        this.autoTradeRemaining = Math.max(1, ConfigData.tradeLimit);
+        this.autoTradeWait = 0;
+        this.autoTradeEmptyChecks = 0;
+    }
+
+    private void stopAutoTrade() {
+        this.autoTradeOffer = -1;
+        this.autoTradeRemaining = 0;
+        this.autoTradeWait = 0;
+        this.autoTradeEmptyChecks = 0;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+
+        if (autoTradeOffer < 0) {
+            return;
         }
-        return -1;
+        if (autoTradeOffer >= menu.getOffers().size()
+                || menu.getOffers().get(autoTradeOffer).isOutOfStock()
+                || autoTradeRemaining <= 0) {
+            stopAutoTrade();
+            return;
+        }
+
+        if (autoTradeWait > 0) {
+            autoTradeWait--;
+            return;
+        }
+
+        // Take one completed trade. Waiting a couple of client ticks between
+        // clicks lets the server synchronize the merchant inventory/result.
+        if (!menu.getSlot(2).getItem().isEmpty()) {
+            slotClicked(null, 2, 0, ContainerInput.QUICK_MOVE);
+            autoTradeRemaining--;
+            autoTradeWait = 2;
+            autoTradeEmptyChecks = 0;
+            return;
+        }
+
+        // No result yet: ask the menu to refill the payment slots from the
+        // player's inventory for the selected offer.
+        menu.setSelectionHint(autoTradeOffer);
+        menu.tryMoveItems(autoTradeOffer);
+        autoTradeWait = 2;
+
+        if (menu.getSlot(0).getItem().isEmpty()) {
+            autoTradeEmptyChecks++;
+            if (autoTradeEmptyChecks >= 3) {
+                stopAutoTrade();
+            }
+        } else {
+            autoTradeEmptyChecks = 0;
+        }
     }
 
     @Override
