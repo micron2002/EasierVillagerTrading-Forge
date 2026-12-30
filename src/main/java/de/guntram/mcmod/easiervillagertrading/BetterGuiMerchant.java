@@ -76,7 +76,7 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
             REPEAT_TRADE_METHOD.invoke(this);
         } catch (IllegalAccessException | InvocationTargetException | RuntimeException exception) {
             // Avoid crashing the game if the target implementation changes.
-            trade(menu.getSelectedIndex());
+            trade(lastClickedOfferIndex);
         }
     }
 
