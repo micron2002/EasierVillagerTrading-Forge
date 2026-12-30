@@ -2,15 +2,16 @@ package de.guntram.mcmod.easiervillagertrading;
 
 import java.lang.reflect.Method;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.MerchantScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.MerchantMenu;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * Adds EasierVillagerTrading shortcuts to the 26.4 merchant screen.
@@ -30,17 +31,25 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
             return super.mouseClicked(event, doubleClick);
         }
 
-        boolean control = Screen.hasControlDown();
-        boolean repeat = Screen.hasShiftDown() != ConfigData.shiftSwapped;
-        boolean handled = super.mouseClicked(event, doubleClick);
+        long window = Minecraft.getInstance().getWindow().getWindow();
+        boolean control = isKeyDown(window, GLFW.GLFW_KEY_LEFT_CONTROL)
+                || isKeyDown(window, GLFW.GLFW_KEY_RIGHT_CONTROL);
+        boolean shift = isKeyDown(window, GLFW.GLFW_KEY_LEFT_SHIFT)
+                || isKeyDown(window, GLFW.GLFW_KEY_RIGHT_SHIFT);
+        boolean repeat = shift != ConfigData.shiftSwapped;
 
-        // Ctrl-click leaves the selected offer prepared in the payment slots.
+        boolean handled = super.mouseClicked(event, doubleClick);
         if (control) {
+            // Ctrl-click leaves the selected offer prepared in the payment slots.
             return handled;
         }
 
         trade(offerIndex, repeat);
         return true;
+    }
+
+    private static boolean isKeyDown(long window, int key) {
+        return GLFW.glfwGetKey(window, key) == GLFW.GLFW_PRESS;
     }
 
     private int getClickedOfferIndex(double mouseX, double mouseY) {
@@ -71,17 +80,12 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
             return;
         }
 
-        // Reuse the current vanilla screen's repeat helper. This avoids sending
-        // a burst of client-side clicks before the server has synchronized slots.
+        // Vanilla's helper performs the repeated trade loop using synchronized
+        // menu state. Invoke it once; it owns its internal termination checks.
         try {
             Method repeatMethod = MerchantScreen.class.getDeclaredMethod("tryRepeatTrade");
             repeatMethod.setAccessible(true);
-            for (int i = 0; i < Math.max(1, ConfigData.tradeLimit); i++) {
-                Object result = repeatMethod.invoke(this);
-                if (!(result instanceof Boolean successful) || !successful) {
-                    break;
-                }
-            }
+            repeatMethod.invoke(this);
         } catch (ReflectiveOperationException | RuntimeException exception) {
             // Keep the UI usable if Mojang changes the private helper in a later release.
             slotClicked(null, 2, 0, ContainerInput.QUICK_MOVE);
