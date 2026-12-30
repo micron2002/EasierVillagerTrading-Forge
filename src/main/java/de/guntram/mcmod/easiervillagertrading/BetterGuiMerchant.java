@@ -97,8 +97,8 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
     }
 
     @Override
-    public void tick() {
-        super.tick();
+    protected void containerTick() {
+        super.containerTick();
 
         if (autoTradeOffer < 0) {
             return;
