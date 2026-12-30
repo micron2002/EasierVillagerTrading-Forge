@@ -1,5 +1,8 @@
 package de.guntram.mcmod.easiervillagertrading;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.inventory.MerchantScreen;
@@ -11,17 +14,24 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.MerchantMenu;
 
 /**
- * Adds EasierVillagerTrading shortcuts to the Minecraft 26.4 merchant screen.
- *
- * Shift-click is deliberately delegated to vanilla MerchantScreen. Minecraft
- * 26.4 already implements repeat trading there; invoking its private helper
- * again after super.mouseClicked would run the repeat logic twice.
+ * EasierVillagerTrading shortcuts for Minecraft 26.4.
  */
 public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
     private static final String TRADE_BUTTON_CLASS = "TradeOfferButton";
+    private static final Method REPEAT_TRADE_METHOD = findRepeatTradeMethod();
 
     public BetterGuiMerchant(MerchantMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
+    }
+
+    private static Method findRepeatTradeMethod() {
+        try {
+            Method method = MerchantScreen.class.getDeclaredMethod("tryRepeatTrade");
+            method.setAccessible(true);
+            return method;
+        } catch (ReflectiveOperationException | RuntimeException exception) {
+            return null;
+        }
     }
 
     @Override
@@ -35,17 +45,37 @@ public class BetterGuiMerchant extends MerchantScreen implements AutoTrade {
         boolean control = (modifiers & InputConstants.MOD_CONTROL) != 0;
         boolean shift = (modifiers & InputConstants.MOD_SHIFT) != 0;
 
-        // Let vanilla select the offer and handle Shift-click repeat trading.
+        // Vanilla click selects the offer and moves its ingredients into the menu.
         boolean handled = super.mouseClicked(event, doubleClick);
 
-        // Ctrl-click only prepares/selects the offer; it must not take the output.
-        if (control || shift) {
+        // Ctrl-click prepares the offer but intentionally does not take the result.
+        if (control) {
             return handled;
         }
 
-        // A plain click performs exactly one trade after the offer is selected.
+        if (shift) {
+            // 26.4 has a private vanilla repeat routine. Run it after selecting
+            // the offer so its normal stock/material/limit checks remain intact.
+            invokeRepeatTradeSafely();
+            return true;
+        }
+
         trade(offerIndex);
         return true;
+    }
+
+    private void invokeRepeatTradeSafely() {
+        if (REPEAT_TRADE_METHOD == null) {
+            // Safe fallback: perform one trade rather than crash the client.
+            trade(menu.getSelectedIndex());
+            return;
+        }
+        try {
+            REPEAT_TRADE_METHOD.invoke(this);
+        } catch (IllegalAccessException | InvocationTargetException | RuntimeException exception) {
+            // Avoid crashing the game if the target implementation changes.
+            trade(menu.getSelectedIndex());
+        }
     }
 
     private int getClickedOfferIndex(double mouseX, double mouseY) {
